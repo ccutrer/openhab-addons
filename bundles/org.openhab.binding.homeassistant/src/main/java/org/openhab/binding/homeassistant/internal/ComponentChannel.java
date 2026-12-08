@@ -318,8 +318,7 @@ public class ComponentChannel {
                     channelStateUpdateListener, commandFilter, incomingTransformation, outgoingTransformation,
                     component.getPayloadCodec());
 
-            // disabled by default components should always show up as advanced
-            if (!component.isEnabledByDefault()) {
+            if (!component.isEnabledByDefault() || !component.isVisibleByDefault()) {
                 isAdvanced = true;
             }
             if (isAdvanced) {
