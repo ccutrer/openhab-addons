@@ -315,7 +315,8 @@ public class ComponentChannel {
             }
 
             channelState = new HomeAssistantChannelState(channelConfigBuilder.build(), channelUID, valueState,
-                    channelStateUpdateListener, commandFilter, incomingTransformation, outgoingTransformation);
+                    channelStateUpdateListener, commandFilter, incomingTransformation, outgoingTransformation,
+                    component.getPayloadCodec());
 
             // disabled by default components should always show up as advanced
             if (!component.isEnabledByDefault()) {
