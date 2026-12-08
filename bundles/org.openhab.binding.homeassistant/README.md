@@ -157,6 +157,34 @@ If a device has multiple device triggers for the same subtype (the particular bu
 | device-class     | String               | RO  | `humidifier` or `dehumidifier`                                                           |
 | json-attributes  | String               | RO  | Additional attributes, as a serialized JSON string.                                      |
 
+### [Infrared](https://www.home-assistant.io/integrations/infrared.mqtt/)
+
+Infrared commands are formatted as JSON in the format used by the Home Assistant [infrared protocols library](https://github.com/home-assistant-libs/infrared-protocols).
+
+By default, an infrared receiver entity expects a JSON payload that includes required `timings` and optional `modulation` attributes.
+The timings attribute must hold a list of integers representing the on and off timings in microseconds the infrared emitter was on (positive) or off (negative).
+The modulation of the infrared signal in Hz, typical 38 kHz.
+
+To send an infrared signal, use the **Send Infrared** Thing action (`sendInfrared`, scope `homeassistant`).
+Enter `timings` as a JSON array, such as `[9000,-4500,560]`.
+Optionally supply `modulation` in Hz and `repeat_count` for additional repeats, which defaults to `0`.
+Supply the emitter's component ID as `id` when the Thing has more than one emitter.
+The component ID normally comes from the MQTT discovery object ID, with punctuation replaced by underscores.
+If you omit the ID on a Thing with multiple emitters, the action reports the available IDs.
+
+Scripts can pass `timings` as a list of integers or as JSON text.
+Both forms support these shorter calls:
+
+- `sendInfrared(timings)`
+- `sendInfrared(timings, modulation)`
+- `sendInfrared(timings, modulation, repeatCount)`
+- `sendInfrared(timings, modulation, id)`
+
+| Channel ID      | Type    | R/W | Description                                         |
+|-----------------|---------|-----|-----------------------------------------------------|
+| receiver        | Trigger | RO  | The value of the received infrared payload.         |
+| json-attributes | String  | RO  | Additional attributes, as a serialized JSON string. |
+
 ### [Light](https://www.home-assistant.io/integrations/light.mqtt/)
 
 | Channel ID      | Type    | R/W | Description                                                     |

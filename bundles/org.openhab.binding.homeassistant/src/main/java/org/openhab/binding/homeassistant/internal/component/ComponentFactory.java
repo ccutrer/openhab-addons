@@ -140,6 +140,8 @@ public class ComponentFactory {
                 return new Fan(componentContext);
             case "humidifier":
                 return new Humidifier(componentContext);
+            case "infrared":
+                return new Infrared(componentContext);
             case "light":
                 return Light.create(componentContext);
             case "lock":
