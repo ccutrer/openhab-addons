@@ -13,6 +13,7 @@
 package org.openhab.binding.homeassistant.internal;
 
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -28,14 +29,16 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Extended {@link ChannelState} with added filter for {@link #publishValue(Command)}
+ * Extends {@link ChannelState} with command filtering and routing.
  *
  * @author Anton Kharuzhy - Initial contribution
+ * @author Cody Cutrer - Route commands to component-specific publishers
  */
 @NonNullByDefault
 public class HomeAssistantChannelState extends ChannelState {
     private final Logger logger = LoggerFactory.getLogger(HomeAssistantChannelState.class);
     private final @Nullable Predicate<Command> commandFilter;
+    private final @Nullable Function<Command, CompletableFuture<Boolean>> commandRouter;
 
     /**
      * Creates a new channel state.
@@ -47,17 +50,25 @@ public class HomeAssistantChannelState extends ChannelState {
      * @param channelStateUpdateListener A channel state update listener
      * @param commandFilter A filter for commands, on <code>true</code> command will be published, on
      *            <code>false</code> ignored. Can be <code>null</code> to publish all commands.
+     * @param commandRouter routes commands to component-specific publishers
      * @param incomingTransformation template applied after decoding channel text
      * @param outgoingTransformation template applied before encoding channel text
      * @param payloadCodec encoding configured by the Home Assistant component
      */
     public HomeAssistantChannelState(ChannelConfig config, ChannelUID channelUID, Value cachedValue,
             @Nullable ChannelStateUpdateListener channelStateUpdateListener, @Nullable Predicate<Command> commandFilter,
+            @Nullable Function<Command, CompletableFuture<Boolean>> commandRouter,
             @Nullable ChannelTransformation incomingTransformation,
             @Nullable ChannelTransformation outgoingTransformation, PayloadCodec payloadCodec) {
         super(config, channelUID, cachedValue, channelStateUpdateListener, incomingTransformation,
                 outgoingTransformation, payloadCodec);
         this.commandFilter = commandFilter;
+        this.commandRouter = commandRouter;
+    }
+
+    @Override
+    public boolean isReadOnly() {
+        return commandRouter == null && super.isReadOnly();
     }
 
     @Override
@@ -76,6 +87,7 @@ public class HomeAssistantChannelState extends ChannelState {
                 return f;
             }
         }
-        return super.publishValue(command);
+        var router = commandRouter;
+        return router == null ? super.publishValue(command) : router.apply(command);
     }
 }

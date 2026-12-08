@@ -18,6 +18,7 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 import javax.measure.Unit;
@@ -65,6 +66,7 @@ import org.openhab.core.util.UIDUtils;
  * @author Cody Cutrer - Dynamic numeric channel types with unit hints
  * @author Cody Cutrer - Support variables in state templates
  * @author Cody Cutrer - Initialize channel state on startup
+ * @author Cody Cutrer - Support channels that route commands
  */
 @NonNullByDefault
 public class ComponentChannel {
@@ -176,6 +178,7 @@ public class ComponentChannel {
         private @Nullable AutoUpdatePolicy autoUpdatePolicy;
         private @Nullable Integer qos;
         private @Nullable Predicate<Command> commandFilter;
+        private @Nullable Function<Command, CompletableFuture<Boolean>> commandRouter;
 
         private org.graalvm.polyglot.@Nullable Value templateIn;
         private Map<String, @Nullable Object> stateTemplateVariables = Map.of();
@@ -280,6 +283,11 @@ public class ComponentChannel {
             return this;
         }
 
+        public Builder commandRouter(Function<Command, CompletableFuture<Boolean>> commandRouter) {
+            this.commandRouter = commandRouter;
+            return this;
+        }
+
         public Builder withUnitHint(@Nullable Unit<?> unit) {
             this.unitHint = unit;
             return this;
@@ -344,8 +352,8 @@ public class ComponentChannel {
             }
 
             channelState = new HomeAssistantChannelState(channelConfigBuilder.build(), channelUID, valueState,
-                    channelStateUpdateListener, commandFilter, incomingTransformation, outgoingTransformation,
-                    component.getPayloadCodec());
+                    channelStateUpdateListener, commandFilter, commandRouter, incomingTransformation,
+                    outgoingTransformation, component.getPayloadCodec());
 
             if (!component.isEnabledByDefault() || !component.isVisibleByDefault()) {
                 isAdvanced = true;
@@ -373,7 +381,8 @@ public class ComponentChannel {
                 kind = ChannelKind.TRIGGER;
             } else {
                 kind = ChannelKind.STATE;
-                stateDescription = valueState.createStateDescription(commandTopic == null).build().toStateDescription();
+                stateDescription = valueState.createStateDescription(commandTopic == null && commandRouter == null)
+                        .build().toStateDescription();
                 commandDescription = valueState.createCommandDescription().build();
             }
 
