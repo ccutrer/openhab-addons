@@ -162,6 +162,8 @@ public class ComponentFactory {
                 return new Select(componentContext);
             case "sensor":
                 return new Sensor(componentContext);
+            case "siren":
+                return new Siren(componentContext);
             case "switch":
                 return new Switch(componentContext);
             case "tag":
