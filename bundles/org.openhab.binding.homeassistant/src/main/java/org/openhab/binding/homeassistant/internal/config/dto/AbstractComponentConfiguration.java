@@ -164,6 +164,10 @@ public class AbstractComponentConfiguration extends AbstractConfiguration {
         return getInt("qos");
     }
 
+    public @Nullable Long getMessageExpiryInterval() {
+        return config.get("message_expiry_interval") instanceof Number seconds ? seconds.longValue() : null;
+    }
+
     public @Nullable String getUniqueId() {
         return getOptionalString("unique_id");
     }

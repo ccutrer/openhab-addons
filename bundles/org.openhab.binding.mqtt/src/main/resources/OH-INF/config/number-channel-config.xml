@@ -65,6 +65,11 @@
 			</options>
 			<advanced>true</advanced>
 		</parameter>
+		<parameter name="messageExpiryInterval" type="integer" min="0" max="4294967295" unit="s">
+			<label>Message Expiry Interval</label>
+			<description>How long the broker keeps queued or retained MQTT 5 messages published by this channel.</description>
+			<advanced>true</advanced>
+		</parameter>
 		<parameter name="retained" type="boolean">
 			<label>Retained</label>
 			<description>The value will be published to the command topic as retained message. A retained value stays on the

@@ -78,6 +78,14 @@ public class ChannelConfigBuilder {
         return this;
     }
 
+    /**
+     * Sets the expiry in seconds for outgoing MQTT 5 messages. Null omits the property.
+     */
+    public ChannelConfigBuilder withMessageExpiryInterval(@Nullable Long messageExpiryInterval) {
+        config.messageExpiryInterval = messageExpiryInterval;
+        return this;
+    }
+
     public ChannelConfigBuilder makeTrigger(boolean trigger) {
         config.trigger = trigger;
         return this;

@@ -182,8 +182,12 @@ MQTT_ORIGIN_INFO_SCHEMA = probatio.All(
 def valid_message_expiry_interval(value: Any) -> int:
     """Return Message Expiry Interval in seconds."""
     if isinstance(value, int):
-        return cv.positive_int(value)
-    return int(cv.positive_time_period_dict(value).total_seconds())
+        seconds = cv.positive_int(value)
+    else:
+        seconds = int(cv.positive_time_period_dict(value).total_seconds())
+    if seconds > 0xFFFFFFFF:
+        raise probatio.Invalid("message expiry interval must fit in an MQTT four-byte unsigned integer")
+    return seconds
 
 
 MQTT_ENTITY_COMMON_SCHEMA = _MQTT_AVAILABILITY_SCHEMA.extend(

@@ -178,6 +178,8 @@ You can add the following channels:
 - **qos**: QoS used when publishing messages from this channel to its `commandTopic`.
   It does not affect the subscription to the `stateTopic`, which uses the broker connection QoS.
   Defaults to the broker connection QoS.
+- **messageExpiryInterval**: Optional expiry interval in seconds for messages sent to the channel's `commandTopic`.
+  Applies to MQTT 5 connections and accepts integers from 0 to 4294967295.
 - **trigger**: If `true`, a received MQTT value that is valid for the selected channel type triggers a channel event instead of updating a state.
   This typed trigger behavior remains supported, but for untyped trigger events the dedicated `trigger` channel type is preferred.
   Image channels always remain state channels because their payload is binary.

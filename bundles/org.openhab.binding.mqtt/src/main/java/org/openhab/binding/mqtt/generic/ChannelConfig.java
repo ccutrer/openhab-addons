@@ -43,6 +43,7 @@ public class ChannelConfig {
      */
     public boolean postCommand = false;
     public @Nullable Integer qos;
+    public @Nullable Long messageExpiryInterval;
     public boolean retained = false;
     /** If true, the state topic will not update a state, but trigger a channel instead. */
     public boolean trigger = false;

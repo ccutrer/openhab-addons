@@ -15,9 +15,14 @@ package org.openhab.binding.homeassistant.internal.component;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
@@ -69,6 +74,25 @@ public class ButtonTests extends AbstractComponentTests {
         assertNothingPublished("esphome/single-car-gdo/button/restart/command");
         component.getChannel(Button.BUTTON_CHANNEL_ID).getState().publishValue(new StringType("PRESS"));
         assertPublished("esphome/single-car-gdo/button/restart/command", "PRESS");
+    }
+
+    @Test
+    public void testMessageExpiryInterval() {
+        String commandTopic = "test/restart/command";
+        var component = discoverComponent(configTopicToMqtt(CONFIG_TOPIC), """
+                {
+                  "cmd_t": "test/restart/command",
+                  "msg_exp_int": {"minutes": 1, "seconds": 5}
+                }
+                """);
+        linkAllChannels(component);
+        var state = Objects.requireNonNull(component.getChannel(Button.BUTTON_CHANNEL_ID)).getState();
+
+        when(bridgeConnection.publish(anyString(), any(), anyInt(), anyBoolean(), anyLong()))
+                .thenReturn(CompletableFuture.completedFuture(true));
+        assertThat(state.publishValue(new StringType("PRESS")).join(), is(true));
+        verify(bridgeConnection).publish(eq(commandTopic), eq("PRESS".getBytes(StandardCharsets.UTF_8)), anyInt(),
+                eq(false), eq(65L));
     }
 
     @Test

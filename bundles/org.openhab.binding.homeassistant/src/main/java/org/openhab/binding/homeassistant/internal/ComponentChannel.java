@@ -345,7 +345,7 @@ public class ComponentChannel {
             channelUID = component.buildChannelUID(channelID);
             ChannelConfigBuilder channelConfigBuilder = ChannelConfigBuilder.create().withRetain(retain).withQos(qos)
                     .withStateTopic(stateTopic).withCommandTopic(commandTopic).makeTrigger(trigger)
-                    .withFormatter(format);
+                    .withFormatter(format).withMessageExpiryInterval(component.getConfig().getMessageExpiryInterval());
 
             org.graalvm.polyglot.Value localTemplateIn = templateIn;
             if (localTemplateIn != null) {

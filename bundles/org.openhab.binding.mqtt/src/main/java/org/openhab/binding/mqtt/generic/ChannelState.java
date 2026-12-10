@@ -457,6 +457,10 @@ public class ChannelState implements MqttMessageSubscriber {
             logger.debug("Cannot encode MQTT payload for topic {}", commandTopic);
             return CompletableFuture.completedFuture(false);
         }
+        Long messageExpiryInterval = config.messageExpiryInterval;
+        if (messageExpiryInterval != null) {
+            return connection.publish(commandTopic, payload, qos, config.retained, messageExpiryInterval);
+        }
         return connection.publish(commandTopic, payload, qos, config.retained);
     }
 
