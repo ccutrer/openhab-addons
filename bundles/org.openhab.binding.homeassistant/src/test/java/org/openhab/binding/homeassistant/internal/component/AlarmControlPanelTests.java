@@ -14,11 +14,19 @@ package org.openhab.binding.homeassistant.internal.component;
 
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 
 import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
+import org.openhab.binding.homeassistant.internal.actions.HomeAssistantAlarmControlPanelThingActions;
+import org.openhab.binding.homeassistant.internal.handler.HomeAssistantThingHandler;
 import org.openhab.binding.mqtt.generic.values.TextValue;
 import org.openhab.core.library.types.StringType;
 
@@ -26,6 +34,7 @@ import org.openhab.core.library.types.StringType;
  * Tests for {@link AlarmControlPanel}
  *
  * @author Anton Kharuzhy - Initial contribution
+ * @author Cody Cutrer - Alarm action coverage
  */
 @SuppressWarnings("null")
 @NonNullByDefault
@@ -43,7 +52,6 @@ public class AlarmControlPanelTests extends AbstractComponentTests {
                       "topic": "zigbee2mqtt/bridge/state" \
                     } \
                   ], \
-                  "code": "12345", \
                   "command_topic": "zigbee2mqtt/alarm/set/state", \
                   "device": { \
                     "identifiers": [ \
@@ -68,8 +76,8 @@ public class AlarmControlPanelTests extends AbstractComponentTests {
         assertThat(component.channels.size(), is(1));
         assertThat(component.getName(), is("alarm"));
 
-        assertChannel(component, AlarmControlPanel.STATE_CHANNEL_ID, "zigbee2mqtt/alarm/state",
-                "zigbee2mqtt/alarm/set/state", "alarm", TextValue.class);
+        assertChannel(component, AlarmControlPanel.STATE_CHANNEL_ID, "zigbee2mqtt/alarm/state", "", "alarm",
+                TextValue.class);
 
         linkAllChannels(component);
 
@@ -86,8 +94,107 @@ public class AlarmControlPanelTests extends AbstractComponentTests {
         assertPublished("zigbee2mqtt/alarm/set/state", "ARM_HOME_");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = { "ARM_HOME", "DISARM", "TRIGGER" })
+    void testLocalCodeRequired(String action) {
+        var component = discoverComponent(configTopicToMqtt(CONFIG_TOPIC), """
+                {
+                  "command_topic": "alarm/set",
+                  "state_topic": "alarm/state",
+                  "code": "00123",
+                  "command_template": "{{ action }}:{{ code or '' }}"
+                }
+                """);
+        var channel = component.getChannel(AlarmControlPanel.STATE_CHANNEL_ID).getState();
+        var actions = alarmActions();
+
+        channel.publishValue(new StringType(action)).join();
+        actions.alarmAction(action, "123");
+        assertNothingPublished("alarm/set");
+
+        actions.alarmAction(action, "00123");
+        assertPublished("alarm/set", action + ":00123");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "code_arm_required", "code_disarm_required", "code_trigger_required" })
+    void testLocalCodeExemption(String flag) {
+        var component = discoverComponent(configTopicToMqtt(CONFIG_TOPIC), """
+                {
+                  "command_topic": "alarm/set",
+                  "state_topic": "alarm/state",
+                  "code": "00123",
+                  "%s": false
+                }
+                """.formatted(flag));
+        var channel = component.getChannel(AlarmControlPanel.STATE_CHANNEL_ID).getState();
+        var actions = alarmActions();
+        for (String action : Set.of("ARM_AWAY", "DISARM", "TRIGGER")) {
+            channel.publishValue(new StringType(action)).join();
+            actions.alarmAction(action, "unused");
+        }
+        String exemptAction = switch (flag) {
+            case "code_arm_required" -> "ARM_AWAY";
+            case "code_disarm_required" -> "DISARM";
+            default -> "TRIGGER";
+        };
+        for (String action : Set.of("ARM_AWAY", "DISARM", "TRIGGER")) {
+            assertPublished("alarm/set", action, action.equals(exemptAction) ? 2 : 0);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "REMOTE_CODE", "REMOTE_CODE_TEXT" })
+    void testRemoteCode(String codeMode) {
+        var component = discoverComponent(configTopicToMqtt(CONFIG_TOPIC), """
+                {
+                  "command_topic": "alarm/set",
+                  "state_topic": "alarm/state",
+                  "code": "%s",
+                  "command_template": "{{ action }}:{{ code }}",
+                  "payload_disarm": "OFF",
+                  "supported_features": ["arm_home"]
+                }
+                """.formatted(codeMode));
+        var channel = component.getChannel(AlarmControlPanel.STATE_CHANNEL_ID).getState();
+        var actions = alarmActions();
+
+        channel.publishValue(new StringType("DISARM")).join();
+        actions.alarmAction("DISARM", "");
+        actions.alarmAction("TRIGGER", "00123");
+        assertNothingPublished("alarm/set");
+
+        actions.alarmAction("DISARM", "00123");
+        assertPublished("alarm/set", "OFF:00123");
+    }
+
+    @Test
+    void testActionSelectsPanelByComponentId() {
+        discoverComponent(configTopicToMqtt(CONFIG_TOPIC), """
+                {"command_topic": "alarm/set", "state_topic": "alarm/state"}
+                """);
+        var second = discoverComponent(configTopicToMqtt("alarm_control_panel/second"), """
+                {"command_topic": "alarm/second/set", "state_topic": "alarm/second/state"}
+                """);
+        var actions = alarmActions();
+
+        assertThrows(IllegalArgumentException.class, () -> actions.alarmAction("DISARM", null));
+        HomeAssistantAlarmControlPanelThingActions.alarmAction(actions, "DISARM", null, second.getComponentId());
+        assertNothingPublished("alarm/set");
+        assertPublished("alarm/second/set", "DISARM");
+    }
+
+    private HomeAssistantAlarmControlPanelThingActions alarmActions() {
+        var handler = ArgumentCaptor.forClass(HomeAssistantThingHandler.class);
+        verify(thingHandlerFactory).registerService(handler.capture(),
+                eq(HomeAssistantAlarmControlPanelThingActions.class));
+        var actions = new HomeAssistantAlarmControlPanelThingActions();
+        actions.setThingHandler(handler.getValue());
+        return actions;
+    }
+
     @Override
     protected Set<String> getConfigTopics() {
-        return Set.of(CONFIG_TOPIC);
+        return Set.of(CONFIG_TOPIC, "alarm_control_panel/second");
     }
 }

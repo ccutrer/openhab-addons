@@ -15,22 +15,27 @@ package org.openhab.binding.homeassistant.internal.component;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.graalvm.polyglot.Value;
+import org.openhab.binding.homeassistant.internal.ComponentChannel;
 import org.openhab.binding.homeassistant.internal.ComponentChannelType;
+import org.openhab.binding.homeassistant.internal.HomeAssistantChannelTransformation;
 import org.openhab.binding.homeassistant.internal.config.dto.EntityConfiguration;
 import org.openhab.binding.mqtt.generic.values.TextValue;
+import org.openhab.core.library.types.StringType;
+import org.openhab.core.thing.type.AutoUpdatePolicy;
 
 /**
  * A MQTT alarm control panel, following the https://www.home-assistant.io/components/alarm_control_panel.mqtt/
  * specification.
  *
- * The implemented provides three state-less switches (For disarming, arming@home, arming@away) and one alarm state
- * text.
+ * Exposes the alarm state and publishes supported alarm commands.
  *
  * @author David Graeff - Initial contribution
+ * @author Cody Cutrer - Alarm action and code validation
  */
 @NonNullByDefault
 public class AlarmControlPanel extends AbstractComponent<AlarmControlPanel.Configuration> {
@@ -82,6 +87,12 @@ public class AlarmControlPanel extends AbstractComponent<AlarmControlPanel.Confi
             "@text/state.alarm-control-panel.disarming", STATE_PENDING, "@text/state.alarm-control-panel.pending",
             STATE_TRIGGERED, "@text/state.alarm-control-panel.triggered");
 
+    private final Map<String, String> commands;
+    private final ComponentChannel mqtt;
+    private final @Nullable String configuredCode;
+    private final boolean remoteCode;
+    private final HomeAssistantChannelTransformation commandTemplate;
+
     /**
      * Configuration class for MQTT component
      */
@@ -95,7 +106,7 @@ public class AlarmControlPanel extends AbstractComponent<AlarmControlPanel.Confi
         }
 
         Value getCommandTemplate() {
-            return getValue("value_template");
+            return getValue("command_template");
         }
 
         String getCommandTopic() {
@@ -181,17 +192,47 @@ public class AlarmControlPanel extends AbstractComponent<AlarmControlPanel.Confi
             commandEnum.put(PAYLOAD_TRIGGER, config.getPayloadTrigger());
         }
 
+        commands = Map.copyOf(commandEnum);
+        configuredCode = config.getOptionalString("code");
+        remoteCode = "REMOTE_CODE".equals(configuredCode) || "REMOTE_CODE_TEXT".equals(configuredCode);
+        commandTemplate = new HomeAssistantChannelTransformation(getPython(), this, config.getCommandTemplate(), true);
+
         TextValue value = new TextValue(stateEnum, commandEnum, STATE_LABELS, COMMAND_LABELS);
         buildChannel(STATE_CHANNEL_ID, ComponentChannelType.STRING, value, "State",
-                componentContext.getUpdateListener())
-                .commandTopic(config.getCommandTopic(), config.isRetain(), config.getQos()). // TODO: use
-                                                                                             // getCommandTemplate(),
-                                                                                             // but we need to set the
-                                                                                             // `action` and `code`
-                                                                                             // variables in order to
-                                                                                             // use it
-                stateTopic(config.getStateTopic(), config.getValueTemplate()).build();
+                componentContext.getUpdateListener()).stateTopic(config.getStateTopic(), config.getValueTemplate())
+                .withAutoUpdatePolicy(AutoUpdatePolicy.VETO)
+                .commandRouter(command -> command instanceof StringType action ? alarmAction(action.toString(), null)
+                        : CompletableFuture.completedFuture(false))
+                .build();
 
+        mqtt = buildChannel("mqtt", ComponentChannelType.STRING, new TextValue(), "Alarm MQTT",
+                componentContext.getUpdateListener())
+                .commandTopic(config.getCommandTopic(), config.isRetain(), config.getQos()).build(false);
+        hiddenChannels.add(mqtt);
         finalizeChannels();
+    }
+
+    public CompletableFuture<Boolean> alarmAction(String action, @Nullable String code) {
+        String payload = commands.get(action);
+        if (payload == null) {
+            return CompletableFuture.completedFuture(false);
+        }
+        String configuredCode = this.configuredCode;
+        boolean codeRequired = switch (action) {
+            case PAYLOAD_DISARM -> config.getBoolean("code_disarm_required");
+            case PAYLOAD_TRIGGER -> config.getBoolean("code_trigger_required");
+            default -> config.getBoolean("code_arm_required");
+        };
+        if (configuredCode != null && codeRequired
+                && (remoteCode ? code == null || code.isEmpty() : !configuredCode.equals(code))) {
+            return CompletableFuture.completedFuture(false);
+        }
+
+        Map<String, @Nullable Object> variables = new LinkedHashMap<>();
+        variables.put("action", payload);
+        variables.put("code", code);
+        String rendered = commandTemplate.transform(payload, variables);
+        return rendered == null ? CompletableFuture.completedFuture(false)
+                : mqtt.getState().publishValue(new StringType(rendered));
     }
 }

@@ -96,11 +96,6 @@ class MqttCommandTemplate:
 
         if variables is not None:
             values.update(variables)
-        _LOGGER.debug(
-            "Rendering outgoing payload with variables %s and %s",
-            values,
-            self._command_template,
-        )
         try:
             return convert_outgoing_mqtt_payload(
                 self._command_template.render(values, parse_result=False)

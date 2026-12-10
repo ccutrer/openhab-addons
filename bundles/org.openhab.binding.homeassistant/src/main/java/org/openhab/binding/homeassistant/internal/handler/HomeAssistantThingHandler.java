@@ -39,11 +39,13 @@ import org.openhab.binding.homeassistant.internal.HomeAssistantBindingConstants;
 import org.openhab.binding.homeassistant.internal.HomeAssistantChannelLinkageChecker;
 import org.openhab.binding.homeassistant.internal.HomeAssistantPythonBridge;
 import org.openhab.binding.homeassistant.internal.ImageDownload;
+import org.openhab.binding.homeassistant.internal.actions.HomeAssistantAlarmControlPanelThingActions;
 import org.openhab.binding.homeassistant.internal.actions.HomeAssistantInfraredThingActions;
 import org.openhab.binding.homeassistant.internal.actions.HomeAssistantSirenThingActions;
 import org.openhab.binding.homeassistant.internal.actions.HomeAssistantUpdateThingActions;
 import org.openhab.binding.homeassistant.internal.actions.HomeAssistantVacuumThingActions;
 import org.openhab.binding.homeassistant.internal.component.AbstractComponent;
+import org.openhab.binding.homeassistant.internal.component.AlarmControlPanel;
 import org.openhab.binding.homeassistant.internal.component.ComponentFactory;
 import org.openhab.binding.homeassistant.internal.component.Infrared;
 import org.openhab.binding.homeassistant.internal.component.Siren;
@@ -143,6 +145,7 @@ public class HomeAssistantThingHandler extends AbstractMQTTThingHandler
 
     private boolean started;
     private boolean infraredActionRegistered;
+    private boolean alarmActionRegistered;
     private boolean sirenActionRegistered;
     private boolean vacuumActionRegistered;
     private @Nullable Update updateComponent;
@@ -502,6 +505,17 @@ public class HomeAssistantThingHandler extends AbstractMQTTThingHandler
         });
     }
 
+    public void alarmAction(String action, @Nullable String code, @Nullable String id) {
+        AlarmControlPanel alarm = selectActionComponent(AlarmControlPanel.class, component -> true, id,
+                id == null ? "The Thing has no alarm control panel" : "No alarm control panel has component ID " + id,
+                "Specify an alarm control panel ID: ");
+        alarm.alarmAction(action, code).whenComplete((sent, error) -> {
+            if (error != null || !Boolean.TRUE.equals(sent)) {
+                logger.debug("Could not send alarm command for {}", getThing().getUID());
+            }
+        });
+    }
+
     public void turnOnSiren(@Nullable String tone, @Nullable Integer volume, @Nullable Integer duration,
             @Nullable String id) {
         Siren siren = selectActionComponent(Siren.class, Siren::hasTurnOnOptions, id,
@@ -767,6 +781,10 @@ public class HomeAssistantThingHandler extends AbstractMQTTThingHandler
         if (!infraredActionRegistered && component instanceof Infrared infrared && infrared.isEmitter()) {
             infraredActionRegistered = true;
             thingHandlerFactory.registerService(this, HomeAssistantInfraredThingActions.class);
+        }
+        if (!alarmActionRegistered && component instanceof AlarmControlPanel) {
+            alarmActionRegistered = true;
+            thingHandlerFactory.registerService(this, HomeAssistantAlarmControlPanelThingActions.class);
         }
         if (!sirenActionRegistered && component instanceof Siren siren && siren.hasTurnOnOptions()) {
             sirenActionRegistered = true;
