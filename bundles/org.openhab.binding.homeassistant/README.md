@@ -47,6 +47,11 @@ Note also that just because these tables show that a channel may be read/write, 
 | state           | String | R/W | The current state of the alarm system, and the ability to change its state. Inspect the state and command descriptions for values supported by your device. Possible values are ARM_AWAY, ARM_CUSTOM_BYPASS, ARM_HOME, ARM_NIGHT, ARM_VACATION, DISARM, TRIGGER for commands; armed_away, armed_custom_bypass, armed_home, armed_night, armed_vacation, arming, disarmed, disarming, pending, triggered for states. |
 | json-attributes | String | RO  | Additional attributes, as a serialized JSON string.                                                                                                                                                                                                                                                                                                                                                                 |
 
+Use the **Alarm Action** Thing action (`alarmAction(action, code, id)`, scope `homeassistant-alarm-control-panel`) to send a command when the panel requires a code.
+Pass a command from the `state` channel's command options and supply the code as a string to preserve leading zeros.
+Supply the alarm panel's component ID when the Thing has multiple panels. Scripts can call `alarmAction(action, code)` on a Thing with a single panel.
+Commands sent directly to the `state` channel are ignored when a code is required for the requested operation.
+
 ### [Binary Sensor](https://www.home-assistant.io/integrations/binary_sensor.mqtt/)
 
 | Channel ID      | Type   | R/W | Description                                                                                                                                                                                                      |
