@@ -14,11 +14,18 @@ package org.openhab.binding.homeassistant.internal.component;
 
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
+import java.util.List;
 import java.util.Set;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.openhab.binding.homeassistant.internal.actions.HomeAssistantVacuumThingActions;
+import org.openhab.binding.homeassistant.internal.handler.HomeAssistantThingHandler;
 import org.openhab.binding.mqtt.generic.values.PercentageValue;
 import org.openhab.binding.mqtt.generic.values.TextValue;
 import org.openhab.core.library.types.PercentType;
@@ -34,6 +41,7 @@ import org.openhab.core.types.UnDefType;
 @NonNullByDefault
 public class VacuumTests extends AbstractComponentTests {
     public static final String CONFIG_TOPIC = "vacuum/rockrobo_vacuum";
+    private static final String SECOND_CONFIG_TOPIC = "vacuum/second";
 
     @Test
     public void testRoborockValetudo() {
@@ -64,6 +72,7 @@ public class VacuumTests extends AbstractComponentTests {
 
         assertThat(component.channels.size(), is(6)); // command, state, fan speed, send command, battery, json attrs
         assertThat(component.getName(), is("Rockrobo"));
+        verify(thingHandlerFactory, never()).registerService(any(), eq(HomeAssistantVacuumThingActions.class));
         assertChannel(component, Vacuum.COMMAND_CH_ID, "", "valetudo/rockrobo/command", "Command", TextValue.class);
         assertChannel(component, Vacuum.STATE_CH_ID, "valetudo/rockrobo/state", "", "State", TextValue.class);
         assertChannel(component, Vacuum.FAN_SPEED_CH_ID, "valetudo/rockrobo/state", "valetudo/rockrobo/set_fan_speed",
@@ -167,8 +176,56 @@ public class VacuumTests extends AbstractComponentTests {
         assertState(component, Vacuum.JSON_ATTRIBUTES_CH_ID, new StringType(jsonValue));
     }
 
+    @Test
+    void exposesSegmentsAndPublishesCleaningCommands() {
+        var vacuum = discoverComponent(configTopicToMqtt(CONFIG_TOPIC), """
+                {
+                  "unique_id":"rockrobo_vacuum",
+                  "state_topic":"vacuum/state",
+                  "cln_segmnts_cmd_t":"vacuum/clean_segments"
+                }
+                """);
+        assertChannel(vacuum, Vacuum.SEGMENTS_CH_ID, "vacuum/state", "", "Segments", TextValue.class);
+        assertThat(vacuum.getChannel(Vacuum.SEGMENTS_CH_ID).getStateDescription().isReadOnly(), is(true));
+        linkChannel(vacuum, Vacuum.SEGMENTS_CH_ID);
+        publishMessage("vacuum/state", """
+                {"state":"docked","segments":{"16":"Kitchen","17":"Hallway"}}
+                """);
+        var segments = new StringType("{\"16\": \"Kitchen\", \"17\": \"Hallway\"}");
+        assertState(vacuum, Vacuum.SEGMENTS_CH_ID, segments);
+        publishMessage("vacuum/state", """
+                {"state":"cleaning"}
+                """);
+        assertState(vacuum, Vacuum.SEGMENTS_CH_ID, segments);
+
+        var handler = ArgumentCaptor.forClass(HomeAssistantThingHandler.class);
+        verify(thingHandlerFactory).registerService(handler.capture(), eq(HomeAssistantVacuumThingActions.class));
+        var actions = new HomeAssistantVacuumThingActions();
+        actions.setThingHandler(handler.getValue());
+
+        assertThrows(IllegalArgumentException.class, () -> actions.cleanSegments("[16]"));
+        assertThrows(IllegalArgumentException.class, () -> actions.cleanSegments("['16']"));
+        assertNothingPublished("vacuum/clean_segments");
+        actions.cleanSegments("[\"16\",\"17\"]");
+        assertPublished("vacuum/clean_segments", "[\"16\",\"17\"]");
+        actions.cleanSegments(List.of("17"));
+        assertPublished("vacuum/clean_segments", "[\"17\"]");
+
+        var second = discoverComponent(configTopicToMqtt(SECOND_CONFIG_TOPIC), """
+                {
+                  "unique_id":"second",
+                  "clean_segments_command_topic":"vacuum/second/clean_segments",
+                  "clean_segments_command_template":"{{ {'rooms': value} | to_json }}"
+                }
+                """);
+        assertThrows(IllegalArgumentException.class, () -> actions.cleanSegments(List.of("16")));
+        assertNothingPublished("vacuum/second/clean_segments");
+        HomeAssistantVacuumThingActions.cleanSegments(actions, List.of("16"), second.getComponentId());
+        assertPublished("vacuum/second/clean_segments", "{\"rooms\": [\"16\"]}");
+    }
+
     @Override
     protected Set<String> getConfigTopics() {
-        return Set.of(CONFIG_TOPIC);
+        return Set.of(CONFIG_TOPIC, SECOND_CONFIG_TOPIC);
     }
 }

@@ -16,22 +16,26 @@ import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.homeassistant.internal.ComponentChannel;
 import org.openhab.binding.homeassistant.internal.ComponentChannelType;
+import org.openhab.binding.homeassistant.internal.HomeAssistantChannelTransformation;
 import org.openhab.binding.homeassistant.internal.config.dto.EntityConfiguration;
 import org.openhab.binding.mqtt.generic.ChannelStateUpdateListener;
 import org.openhab.binding.mqtt.generic.values.PercentageValue;
 import org.openhab.binding.mqtt.generic.values.TextValue;
 import org.openhab.binding.mqtt.generic.values.Value;
+import org.openhab.core.library.types.StringType;
 
 /**
  * A MQTT vacuum, following the https://www.home-assistant.io/components/vacuum.mqtt/ specification.
  *
  * @author Stefan Triller - Initial contribution
  * @author Anton Kharuzhyi - Make it compilant with the Specification
+ * @author Cody Cutrer - Support vacuum segment cleaning
  */
 @NonNullByDefault
 public class Vacuum extends AbstractComponent<Vacuum.Configuration> {
@@ -76,9 +80,13 @@ public class Vacuum extends AbstractComponent<Vacuum.Configuration> {
     public static final String BATTERY_LEVEL_CH_ID = "battery-level";
     public static final String JSON_ATTRIBUTES_CH_ID = "json-attributes";
     public static final String STATE_CH_ID = "state";
+    public static final String SEGMENTS_CH_ID = "segments";
 
     private static final String STATE_TEMPLATE = "{{ value_json.state }}";
     private static final String OFF = "off";
+
+    private final @Nullable ComponentChannel segmentCommand;
+    private final @Nullable HomeAssistantChannelTransformation segmentCommandTemplate;
 
     public static class Configuration extends EntityConfiguration {
         public Configuration(Map<String, @Nullable Object> config) {
@@ -206,7 +214,44 @@ public class Vacuum extends AbstractComponent<Vacuum.Configuration> {
             }
         }
 
-        finalizeChannels();
+        String segmentCommandTopic = config.getOptionalString("clean_segments_command_topic");
+        if (segmentCommandTopic != null) {
+            var segments = new TextValue();
+            segments.setIgnoreValue("");
+            buildChannel(SEGMENTS_CH_ID, ComponentChannelType.STRING, segments, "Segments", updateListener)
+                    .stateTopic(config.getStateTopic(), getPython().newRawTemplate(
+                            "{{ value_json.segments | to_json if value_json is defined and value_json.segments is mapping }}"))
+                    .withTemplateDefault("").build();
+            ComponentChannel command = buildChannel("clean-segments", ComponentChannelType.STRING, new TextValue(),
+                    "Clean Segments", updateListener)
+                    .commandTopic(segmentCommandTopic, config.isRetain(), config.getQos()).build(false);
+            hiddenChannels.add(command);
+            segmentCommand = command;
+        } else {
+            segmentCommand = null;
+        }
+        var template = config.getOptionalValue("clean_segments_command_template");
+        segmentCommandTemplate = template == null ? null
+                : new HomeAssistantChannelTransformation(getPython(), this, template, true);
+
+        finalizeChannels(supportsSegmentCleaning());
+    }
+
+    public boolean supportsSegmentCleaning() {
+        return segmentCommand != null;
+    }
+
+    public CompletableFuture<Boolean> cleanSegments(List<String> segmentIds) {
+        ComponentChannel command = segmentCommand;
+        if (command == null) {
+            return CompletableFuture.completedFuture(false);
+        }
+        String json = componentContext.getGson().toJson(segmentIds);
+        var template = segmentCommandTemplate;
+        String payload = template == null ? json
+                : template.transform(json, Map.of("value", getPython().parseJson(json)));
+        return payload == null ? CompletableFuture.completedFuture(false)
+                : command.getState().publishValue(new StringType(payload));
     }
 
     @Nullable

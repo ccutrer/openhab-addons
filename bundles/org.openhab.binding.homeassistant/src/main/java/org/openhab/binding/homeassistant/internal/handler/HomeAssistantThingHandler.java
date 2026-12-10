@@ -42,11 +42,13 @@ import org.openhab.binding.homeassistant.internal.ImageDownload;
 import org.openhab.binding.homeassistant.internal.actions.HomeAssistantInfraredThingActions;
 import org.openhab.binding.homeassistant.internal.actions.HomeAssistantSirenThingActions;
 import org.openhab.binding.homeassistant.internal.actions.HomeAssistantUpdateThingActions;
+import org.openhab.binding.homeassistant.internal.actions.HomeAssistantVacuumThingActions;
 import org.openhab.binding.homeassistant.internal.component.AbstractComponent;
 import org.openhab.binding.homeassistant.internal.component.ComponentFactory;
 import org.openhab.binding.homeassistant.internal.component.Infrared;
 import org.openhab.binding.homeassistant.internal.component.Siren;
 import org.openhab.binding.homeassistant.internal.component.Update;
+import org.openhab.binding.homeassistant.internal.component.Vacuum;
 import org.openhab.binding.homeassistant.internal.exception.ConfigurationException;
 import org.openhab.binding.mqtt.generic.AbstractMQTTThingHandler;
 import org.openhab.binding.mqtt.generic.ChannelState;
@@ -96,6 +98,7 @@ import com.google.gson.JsonParser;
  * @author Cody Cutrer - Preserve discovery identities across lifecycle changes
  * @author Cody Cutrer - Route infrared Thing actions to discovered emitters
  * @author Cody Cutrer - Route siren Thing actions to discovered sirens
+ * @author Cody Cutrer - Route vacuum segment cleaning actions
  */
 @NonNullByDefault
 public class HomeAssistantThingHandler extends AbstractMQTTThingHandler
@@ -141,6 +144,7 @@ public class HomeAssistantThingHandler extends AbstractMQTTThingHandler
     private boolean started;
     private boolean infraredActionRegistered;
     private boolean sirenActionRegistered;
+    private boolean vacuumActionRegistered;
     private @Nullable Update updateComponent;
 
     /**
@@ -474,6 +478,18 @@ public class HomeAssistantThingHandler extends AbstractMQTTThingHandler
         }
     }
 
+    public void cleanSegments(List<String> segmentIds, @Nullable String id) {
+        Vacuum vacuum = selectActionComponent(Vacuum.class, Vacuum::supportsSegmentCleaning, id,
+                id == null ? "The Thing has no vacuum that supports segment cleaning"
+                        : "No vacuum that supports segment cleaning has component ID " + id,
+                "Specify a vacuum ID: ");
+        vacuum.cleanSegments(segmentIds).whenComplete((sent, error) -> {
+            if (error != null || !Boolean.TRUE.equals(sent)) {
+                logger.debug("Could not send vacuum segment cleaning command for {}", getThing().getUID(), error);
+            }
+        });
+    }
+
     public void sendInfrared(List<Integer> timings, @Nullable Integer modulation, int repeatCount,
             @Nullable String id) {
         Infrared emitter = selectActionComponent(Infrared.class, Infrared::isEmitter, id,
@@ -755,6 +771,10 @@ public class HomeAssistantThingHandler extends AbstractMQTTThingHandler
         if (!sirenActionRegistered && component instanceof Siren siren && siren.hasTurnOnOptions()) {
             sirenActionRegistered = true;
             thingHandlerFactory.registerService(this, HomeAssistantSirenThingActions.class);
+        }
+        if (!vacuumActionRegistered && component instanceof Vacuum vacuum && vacuum.supportsSegmentCleaning()) {
+            vacuumActionRegistered = true;
+            thingHandlerFactory.registerService(this, HomeAssistantVacuumThingActions.class);
         }
         if (component instanceof Update updateComponent) {
             this.updateComponent = updateComponent;

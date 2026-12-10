@@ -53,7 +53,7 @@ public class HomeAssistantPythonBridge {
     private final Value newRawTemplateMeth, newCommandTemplateMeth, newValueTemplateMeth, renderCommandTemplateMeth,
             renderValueTemplateMeth, renderCommandTemplateWithVariablesMeth, renderValueTemplateWithVariablesMeth,
             parseTemporalStateMeth, parseSirenStateMeth, processDiscoveryConfigMeth, listMeth, decodePayloadMeth,
-            encodePayloadMeth;
+            encodePayloadMeth, jsonLoadsMeth;
 
     @Activate
     public HomeAssistantPythonBridge() {
@@ -75,6 +75,7 @@ public class HomeAssistantPythonBridge {
                         # we need to set up the path just like it would have been set up on Linux, even if we're
                         # on Windows
                         from datetime import date, datetime, time
+                        from json import loads as json_loads
                         import os
                         import sys
 
@@ -159,6 +160,11 @@ public class HomeAssistantPythonBridge {
         parseTemporalStateMeth = bindings.getMember("parse_temporal_state");
         processDiscoveryConfigMeth = bindings.getMember("process_discovery_config");
         listMeth = bindings.getMember("list");
+        jsonLoadsMeth = bindings.getMember("json_loads");
+    }
+
+    public Value parseJson(String json) {
+        return jsonLoadsMeth.execute(json);
     }
 
     public Value newRawTemplate(String template) {

@@ -328,13 +328,19 @@ The `json-attributes` channel for this component will always appear as part of c
 ### [Vacuum](https://www.home-assistant.io/integrations/vacuum.mqtt/)
 
 | Channel ID      | Type   | R/W | Description                                                                                                                                                                        |
-|-----------------|--------|-----|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| --------------- | ------ | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | command         | String | WO  | Send a command to the vacuum. Inspect the command description for values supported by your device. Possible values are clean_spot, locate, pause, return_to_base, start, and stop. |
 | fan-speed       | String | R/W | Set the fan speed. Inspect the state description for allowed values.                                                                                                               |
 | custom-command  | String | WO  | Send an arbitrary command to the vacuum. This may be a raw command, or JSON.                                                                                                       |
 | battery-level   | Dimmer | RO  | The vacuum's battery level.                                                                                                                                                        |
 | state           | String | RO  | The state of the vacuum. One of `cleaning`, `docked`, `paused`, `idle`, `returning`, or `error`.                                                                                   |
+| segments        | String | RO  | Available segments as a JSON object mapping segment IDs to names, e.g. `{"16":"Kitchen","17":"Hallway"}`.                                                                          |
 | json-attributes | String | RO  | Additional attributes, as a serialized JSON string.                                                                                                                                |
+
+Use the **Clean Segments** Thing action (`cleanSegments`, scope `homeassistant-vacuum`) to start cleaning of one or more segments.
+Pass a JSON array of segment ID strings, such as `["16","17"]`, using the keys from the `segments` channel.
+Scripts can pass either the serialized JSON array or a `List<String>` to `cleanSegments(segmentIds)` or `cleanSegments(segmentIds, id)`.
+Supply the vacuum's component ID when the Thing has more than one vacuum that supports segment cleaning.
 
 ### [Valve](https://www.home-assistant.io/integrations/valve.mqtt/)
 
